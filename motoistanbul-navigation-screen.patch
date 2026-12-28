@@ -102,23 +102,3 @@
  }
  
  @Composable
-@@ -670,6 +731,22 @@
-     return result[0]
- }
- 
-+private fun createRiderDrawable(context: Context): android.graphics.drawable.Drawable {
-+    val size = (52 * context.resources.displayMetrics.density).toInt().coerceAtLeast(52)
-+    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-+    val canvas = android.graphics.Canvas(bitmap)
-+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-+    paint.color = android.graphics.Color.WHITE
-+    canvas.drawCircle(size / 2f, size / 2f, size * .47f, paint)
-+    paint.color = android.graphics.Color.rgb(0, 105, 92)
-+    val path = android.graphics.Path().apply {
-+        moveTo(size * .5f, size * .08f); lineTo(size * .84f, size * .86f)
-+        lineTo(size * .5f, size * .68f); lineTo(size * .16f, size * .86f); close()
-+    }
-+    canvas.drawPath(path, paint)
-+    return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
-+}
-+
