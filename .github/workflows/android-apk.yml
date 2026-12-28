@@ -15,6 +15,9 @@ jobs:
         run: |
           mkdir -p /tmp/moto
           unzip -q MOTOISTANBUL_android_starter_v0.6.zip -d /tmp/moto
+          # Remove duplicate identical Kotlin imports before compiling
+          awk '!seen[$0]++' /tmp/moto/motoistanbul_android/android/app/src/main/java/com/motoistanbul/MainActivity.kt > /tmp/MainActivity.kt
+          mv /tmp/MainActivity.kt /tmp/moto/motoistanbul_android/android/app/src/main/java/com/motoistanbul/MainActivity.kt
 
       - name: Upload extracted source for inspection
         uses: actions/upload-artifact@v4
