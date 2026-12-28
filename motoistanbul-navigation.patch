@@ -72,11 +72,7 @@
 +            mapView.overlays.add(Marker(mapView).apply { position = GeoPoint(loc.latitude, loc.longitude); title = "Mevcut konumun"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) })
 +        }
          if (routePoints.size > 1) {
-@@ -225,4 +264,75 @@
-         mapView.invalidate()
-     }
- 
-     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp))
+@@ -228,1 +228,72 @@
 +    LaunchedEffect(navigationActive) {
 +        if (navigationActive) {
 +            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -148,6 +144,8 @@
 +        }
 +    }
 +
+-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
++    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
 @@ -378,2 +300,3 @@
                          routeOptions = allTrips.mapIndexed { index, optionTrip ->
                              val optionLegs = optionTrip.legs.orEmpty()
