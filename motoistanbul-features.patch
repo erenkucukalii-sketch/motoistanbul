@@ -1,0 +1,208 @@
+--- a/android/app/src/main/java/com/motoistanbul/MainActivity.kt
++++ b/android/app/src/main/java/com/motoistanbul/MainActivity.kt
+@@ -1,8 +1,17 @@
+ package com.motoistanbul
+ 
+ import android.os.Bundle
++import android.Manifest
++import android.content.pm.PackageManager
++import android.location.Location
++import android.location.LocationListener
++import android.location.LocationManager
++import android.os.Looper
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.core.content.ContextCompat
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
+@@ -81,12 +90,14 @@
+     val units: String = "kilometers",
+     val language: String = "tr-TR",
+     val shape_format: String = "polyline6",
+-    val directions_options: Map<String, String> = mapOf("units" to "kilometers")
++    val directions_options: Map<String, String> = mapOf("units" to "kilometers"),
++    val alternates: Int = 2
+ )
+ data class ValhallaSummary(val time: Double?, val length: Double?)
+ data class ValhallaLeg(val shape: String?, val summary: ValhallaSummary?)
+ data class ValhallaTrip(val legs: List<ValhallaLeg>?, val summary: ValhallaSummary?)
+-data class ValhallaReply(val trip: ValhallaTrip?)
++data class RouteOption(val title: String, val distanceMeters: Int, val durationSeconds: Int, val sections: List<RouteSection>)
++data class ValhallaReply(val trip: ValhallaTrip?, val alternates: List<ValhallaTrip>? = null)
+ interface RoutingApi {
+     @POST("route") suspend fun route(
+         @Header("X-Client-Id") clientId: String = "motoistanbul-android-v0.6",
+@@ -149,16 +160,36 @@
+     var avoidHighways by remember { mutableStateOf(false) }
+     var loading by remember { mutableStateOf(false) }
+     var result by remember { mutableStateOf<RouteReply?>(null) }
++    var routeOptions by remember { mutableStateOf<List<RouteOption>>(emptyList()) }
++    var selectedRouteIndex by remember { mutableIntStateOf(0) }
++    var gpsLoading by remember { mutableStateOf(false) }
+     var error by remember { mutableStateOf<String?>(null) }
+     val scope = rememberCoroutineScope()
+     val mapView = remember { createMapView(context) }
++    val gpsPermissionLauncher = rememberLauncherForActivityResult(
++        ActivityResultContracts.RequestMultiplePermissions()
++    ) { grants ->
++        val allowed = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
++        if (allowed) {
++            gpsLoading = true
++            requestPhoneLocation(context) { location ->
++                gpsLoading = false
++                if (location != null) {
++                    originLat = location.latitude.toString(); originLon = location.longitude.toString()
++                    originLabel = "GPS konumum"; originQuery = "Mevcut konumum"
++                    mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude))
++                    result = null; routeOptions = emptyList()
++                } else error = "GPS konumu alınamadı. Konum servislerini açıp tekrar dene."
++            }
++        } else error = "GPS için konum izni gerekli. Android ayarlarından izin verebilirsin."
++    }
+     DisposableEffect(mapView) {
+         mapView.onResume()
+         onDispose { mapView.onPause() }
+     }
+     val origin = Coord(originLat.toDoubleOrNull() ?: 40.9903, originLon.toDoubleOrNull() ?: 29.0290)
+     val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
+-    val routePoints = result?.route?.sections.orEmpty().flatMap { section ->
++    val routePoints = (routeOptions.getOrNull(selectedRouteIndex)?.sections ?: result?.route?.sections.orEmpty()).flatMap { section ->
+         section.geometry?.coordinates.orEmpty().mapNotNull { pair ->
+             if (pair.size >= 2) GeoPoint(pair[1], pair[0]) else null
+         }
+@@ -193,6 +224,24 @@
+                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
+                     colors = addressFieldColors(muted)
+                 )
++                OutlinedButton(onClick = {
++                    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
++                    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
++                    if (fine || coarse) {
++                        gpsLoading = true
++                        requestPhoneLocation(context) { location ->
++                            gpsLoading = false
++                            if (location != null) {
++                                originLat = location.latitude.toString(); originLon = location.longitude.toString()
++                                originLabel = "GPS konumum"; originQuery = "Mevcut konumum"
++                                mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude))
++                                result = null; routeOptions = emptyList()
++                            } else error = "GPS konumu alınamadı. Konum servislerini açıp tekrar dene."
++                        }
++                    } else gpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
++                }, modifier = Modifier.fillMaxWidth(), enabled = !gpsLoading) {
++                    Text(if (gpsLoading) "KONUM ALINIYOR…" else "◎ MEVCUT KONUMUMU GPS İLE AL")
++                }
+                 Button(onClick = {
+                     scope.launch {
+                         searchLoading = true; error = null
+@@ -285,7 +334,7 @@
+         }
+         Button(
+             onClick = {
+-                error = null; result = null; loading = true
++                error = null; result = null; routeOptions = emptyList(); selectedRouteIndex = 0; loading = true
+                 scope.launch {
+                     try {
+                         val costing = if (vehicleClass == "MOPED") "motor_scooter" else "motorcycle"
+@@ -305,6 +354,18 @@
+                         )
+                         val reply = api.route(body = request)
+                         val trip = reply.trip ?: throw IllegalStateException("Rota bulunamadı. Başlangıç ve varış noktalarını kontrol et.")
++                        val allTrips = listOf(trip) + reply.alternates.orEmpty()
++                        routeOptions = allTrips.mapIndexed { index, optionTrip ->
++                            val optionLegs = optionTrip.legs.orEmpty()
++                            val optionSections = optionLegs.map { leg -> RouteSection(RouteGeometry(decodePolyline6(leg.shape.orEmpty()))) }
++                            RouteOption(
++                                title = when (index) { 0 -> "Önerilen rota"; 1 -> "Alternatif 1"; else -> "Alternatif ${index}" },
++                                distanceMeters = ((optionTrip.summary?.length ?: 0.0) * 1000.0).toInt(),
++                                durationSeconds = optionTrip.summary?.time?.toInt() ?: 0,
++                                sections = optionSections
++                            )
++                        }
++                        selectedRouteIndex = 0
+                         val legs = trip.legs.orEmpty()
+                         val sections = legs.map { leg ->
+                             val coords = decodePolyline6(leg.shape.orEmpty())
+@@ -333,9 +394,25 @@
+         result?.let { r ->
+             Card(colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(18.dp)) {
+                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+-                    Text("MOTOSİKLET ROTA TAHMİNİ", color = Mint, fontWeight = FontWeight.Bold)
+-                    Text("Motosiklet tahmini: ${formatMinutes(r.traffic?.motorcycle_eta_s ?: r.route?.duration_s)}", color = fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+-                    Text("Mesafe: ${"%.1f".format((r.route?.distance_m ?: 0) / 1000.0)} km", color = fg)
++                    Text("MOTOSİKLET ROTA SEÇENEKLERİ", color = Mint, fontWeight = FontWeight.Bold)
++                    routeOptions.forEachIndexed { index, option ->
++                        Card(
++                            onClick = { selectedRouteIndex = index },
++                            colors = CardDefaults.cardColors(containerColor = if (selectedRouteIndex == index) Mint.copy(alpha = .18f) else MaterialTheme.colorScheme.surfaceVariant),
++                            modifier = Modifier.fillMaxWidth()
++                        ) {
++                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
++                                Column(Modifier.weight(1f)) {
++                                    Text(option.title, color = fg, fontWeight = FontWeight.Bold)
++                                    Text("${"%.1f".format(option.distanceMeters / 1000.0)} km · ${formatMinutes(option.durationSeconds)}", color = muted, fontSize = 12.sp)
++                                }
++                                if (selectedRouteIndex == index) Text("SEÇİLİ", color = Mint, fontWeight = FontWeight.Bold, fontSize = 11.sp)
++                            }
++                        }
++                    }
++                    val chosen = routeOptions.getOrNull(selectedRouteIndex)
++                    Text("Motosiklet tahmini: ${formatMinutes(chosen?.durationSeconds ?: r.traffic?.motorcycle_eta_s ?: r.route?.duration_s)}", color = fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
++                    Text("Mesafe: ${"%.1f".format((chosen?.distanceMeters ?: r.route?.distance_m ?: 0) / 1000.0)} km", color = fg)
+                     r.traffic?.car_reference_eta_s?.let { car ->
+                         Divider(color = muted.copy(alpha = 0.35f)); Text("Otomobil referansı: ${formatMinutes(car)}", color = muted)
+                     }
+@@ -345,7 +422,7 @@
+                 }
+             }
+         }
+-        Text("Harita, adres arama ve rota internet bağlantısı gerektirir. Rota, Valhalla ortak demo sunucusundan alınır ve adil kullanım sınırlarına tabidir. Canlı trafik ve sesli yönlendirme yoktur; rota yasal güvenlik garantisi değildir.", color = muted, fontSize = 11.sp)
++        Text("GPS telefon konum servislerini kullanır. Alternatif rotalar Valhalla + OpenStreetMap üzerinden istenir. Ücretsiz ve güvenilir bir canlı trafik akışı bulunmadığından trafik yoğunluğu canlı gösterilmez; ETA rota motorunun hız modelidir. Rota yasal güvenlik garantisi değildir.", color = muted, fontSize = 11.sp)
+     }
+ }
+ 
+@@ -356,6 +433,30 @@
+     unfocusedLabelColor = muted, cursorColor = Mint
+ )
+ 
++private fun requestPhoneLocation(context: Context, onResult: (Location?) -> Unit) {
++    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
++    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
++    if (!fine && !coarse) { onResult(null); return }
++    try {
++        val providers = buildList {
++            if (fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) add(LocationManager.GPS_PROVIDER)
++            if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) add(LocationManager.NETWORK_PROVIDER)
++        }
++        val cached = providers.mapNotNull { provider -> try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null } }
++            .maxByOrNull { it.time }
++        if (cached != null && System.currentTimeMillis() - cached.time < 120_000L) { onResult(cached); return }
++        val provider = providers.firstOrNull()
++        if (provider == null) { onResult(null); return }
++        manager.requestSingleUpdate(provider, object : LocationListener {
++            override fun onLocationChanged(location: Location) { onResult(location) }
++            @Deprecated("Deprecated by Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
++            override fun onProviderEnabled(provider: String) {}
++            override fun onProviderDisabled(provider: String) {}
++        }, Looper.getMainLooper())
++    } catch (_: Exception) { onResult(null) }
++}
++
+ private fun createMapView(context: Context): MapView = MapView(context).apply {
+     setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
+     setMultiTouchControls(true)
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -1,6 +1,8 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
++    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
++    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="MOTOİSTANBUL" android:usesCleartextTraffic="true">
+         <activity android:name=".MainActivity" android:exported="true">
+             <intent-filter>
