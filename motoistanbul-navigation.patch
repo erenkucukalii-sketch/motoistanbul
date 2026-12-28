@@ -1,13 +1,13 @@
 --- a/android/app/src/main/java/com/motoistanbul/MainActivity.kt
 +++ b/android/app/src/main/java/com/motoistanbul/MainActivity.kt
-@@ -6,6 +6,8 @@
+@@ -6,4 +6,6 @@
  import android.location.Location
  import android.location.LocationListener
  import android.location.LocationManager
 +import android.speech.tts.TextToSpeech
 +import java.util.Locale
  import android.os.Looper
-@@ -94,8 +96,9 @@
+@@ -94,4 +96,5 @@
  data class ValhallaSummary(val time: Double?, val length: Double?)
 -data class ValhallaLeg(val shape: String?, val summary: ValhallaSummary?)
 +data class ValhallaManeuver(val instruction: String?, val verbal_pre_transition_instruction: String?, val end_shape_index: Int?)
@@ -15,7 +15,7 @@
  data class ValhallaTrip(val legs: List<ValhallaLeg>?, val summary: ValhallaSummary?)
 -data class RouteOption(val title: String, val distanceMeters: Int, val durationSeconds: Int, val sections: List<RouteSection>)
 +data class RouteOption(val title: String, val distanceMeters: Int, val durationSeconds: Int, val sections: List<RouteSection>, val maneuvers: List<ValhallaManeuver> = emptyList())
-@@ -163,6 +166,8 @@
+@@ -163,2 +166,12 @@
      var selectedRouteIndex by remember { mutableIntStateOf(0) }
      var gpsLoading by remember { mutableStateOf(false) }
 +    var navigationActive by remember { mutableStateOf(false) }
@@ -28,7 +28,7 @@
 +    var ttsReady by remember { mutableStateOf(false) }
 +    val speech = remember { TextToSpeech(context) { ttsReady = it == TextToSpeech.SUCCESS } }
 +    DisposableEffect(speech) { speech.language = Locale("tr", "TR"); onDispose { speech.stop(); speech.shutdown() } }
-@@ -171,17 +192,24 @@
+@@ -171,15 +192,23 @@
      ) { grants ->
          val allowed = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
          if (allowed) {
@@ -62,17 +62,17 @@
 +            error = "GPS için konum izni gerekli. Android ayarlarından izin verebilirsin."
 +        }
      }
-@@ -190,6 +195,7 @@
+@@ -190,1 +195,2 @@
      val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
 +    val chosenRoute = routeOptions.getOrNull(selectedRouteIndex)
-@@ -224,6 +254,10 @@
+@@ -224,3 +254,6 @@
          mapView.overlays.add(startMarker)
          mapView.overlays.add(endMarker)
 +        navigationLocation?.let { loc ->
 +            mapView.overlays.add(Marker(mapView).apply { position = GeoPoint(loc.latitude, loc.longitude); title = "Mevcut konumun"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) })
 +        }
          if (routePoints.size > 1) {
-@@ -235,6 +241,35 @@
+@@ -235,3 +241,74 @@
          mapView.invalidate()
      }
  
@@ -147,18 +147,18 @@
 +        }
 +    }
 +
-@@ -265,6 +300,7 @@
+@@ -265,2 +300,3 @@
                          routeOptions = allTrips.mapIndexed { index, optionTrip ->
                              val optionLegs = optionTrip.legs.orEmpty()
 +                            val maneuvers = optionLegs.flatMap { it.maneuvers.orEmpty() }
-@@ -272,7 +308,8 @@
+@@ -272,1 +308,2 @@
 -                                sections = optionSections
 +                                sections = optionSections,
 +                                maneuvers = maneuvers
-@@ -343,7 +380,7 @@
+@@ -343,1 +380,1 @@
 -                            onClick = { selectedRouteIndex = index },
 +                            onClick = { if (!navigationActive) { selectedRouteIndex = index; nextManeuverIndex = 0 } },
-@@ -350,6 +387,18 @@
+@@ -350,1 +387,28 @@
                      val chosen = routeOptions.getOrNull(selectedRouteIndex)
 +                    if (chosen != null) {
 +                        Button(onClick = {
@@ -188,7 +188,7 @@
 +                        }
 +                    }
 
-@@ -539,6 +739,12 @@
+@@ -539,1 +739,7 @@
 +private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
 +    val result = FloatArray(1)
 +    Location.distanceBetween(lat1, lon1, lat2, lon2, result)
