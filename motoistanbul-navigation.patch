@@ -19,6 +19,10 @@
      var selectedRouteIndex by remember { mutableIntStateOf(0) }
      var gpsLoading by remember { mutableStateOf(false) }
 +    var navigationActive by remember { mutableStateOf(false) }
++    var navigationLocation by remember { mutableStateOf<Location?>(null) }
++    var offRouteFixes by remember { mutableIntStateOf(0) }
++    var lastRerouteAt by remember { mutableLongStateOf(0L) }
++    var rerouting by remember { mutableStateOf(false) }
 +    var nextManeuverIndex by remember { mutableIntStateOf(0) }
 +    var ttsReady by remember { mutableStateOf(false) }
 +    val speech = remember { TextToSpeech(context) { ttsReady = it == TextToSpeech.SUCCESS } }
@@ -38,7 +42,7 @@
 +            if (!fine && !coarse) { navigationActive = false; error = "Navigasyon için konum izni gerekli." }
 +            else {
 +                val listener = object : LocationListener {
-+                    override fun onLocationChanged(location: Location) { mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude)) }
++                    override fun onLocationChanged(location: Location) { navigationLocation = location; mapView.controller.setZoom(17.0); mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude)) }
 +                    @Deprecated("Deprecated by Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 +                    override fun onProviderEnabled(provider: String) {}
 +                    override fun onProviderDisabled(provider: String) {}
@@ -49,6 +53,47 @@
 +                    while (navigationActive) kotlinx.coroutines.delay(1000)
 +                } catch (_: SecurityException) { navigationActive = false; error = "GPS erişimi reddedildi." }
 +                finally { try { manager.removeUpdates(listener) } catch (_: Exception) {} }
++            }
++        }
++    }
++    LaunchedEffect(navigationLocation, navigationActive, chosenRoute, nextManeuverIndex, routePoints) {
++        val loc = navigationLocation
++        if (navigationActive && loc != null && chosenRoute != null && routePoints.isNotEmpty()) {
++            val nearest = routePoints.indices.minByOrNull { i -> distanceMeters(loc.latitude, loc.longitude, routePoints[i].latitude, routePoints[i].longitude) } ?: 0
++            var step = nextManeuverIndex
++            while (step < chosenRoute.maneuvers.size) {
++                val end = chosenRoute.maneuvers[step].end_shape_index ?: break
++                if (nearest >= (end - 2).coerceAtLeast(0)) step++ else break
++            }
++            if (step != nextManeuverIndex) nextManeuverIndex = step
++        }
++    }
++    LaunchedEffect(navigationLocation, navigationActive, routePoints) {
++        val loc = navigationLocation
++        if (navigationActive && loc != null && routePoints.size > 1 && !rerouting) {
++            val nearestDistance = routePoints.minOf { point -> distanceMeters(loc.latitude, loc.longitude, point.latitude, point.longitude) }
++            if (nearestDistance > 70f) offRouteFixes++ else offRouteFixes = 0
++            val now = System.currentTimeMillis()
++            if (offRouteFixes >= 3 && now - lastRerouteAt > 15000L) {
++                offRouteFixes = 0; lastRerouteAt = now; rerouting = true
++                try {
++                    val costing = if (vehicleClass == "MOPED") "motor_scooter" else "motorcycle"
++                    val opts = mutableMapOf<String, Any>()
++                    if (avoidTolls) opts["use_tolls"] = 0.0
++                    if (costing == "motor_scooter") { opts["top_speed"] = (speed.toIntOrNull() ?: 45).coerceIn(20, 120); opts["use_primary"] = 0.25 }
++                    else { opts["use_highways"] = if (avoidHighways) 0.0 else 0.5; opts["use_trails"] = 0.0 }
++                    val req = ValhallaRequest(listOf(ValhallaLocation(loc.latitude, loc.longitude), ValhallaLocation(destination.lat, destination.lon)), costing, mapOf(costing to opts))
++                    val reply = api.route(body = req)
++                    val trips = listOfNotNull(reply.trip) + reply.alternates.orEmpty()
++                    if (trips.isEmpty()) throw IllegalStateException("Yeni rota bulunamadı.")
++                    routeOptions = trips.mapIndexed { i, trip ->
++                        val legs = trip.legs.orEmpty()
++                        RouteOption(if (i == 0) "Yeniden hesaplanan rota" else "Alternatif $i", ((trip.summary?.length ?: 0.0) * 1000).toInt(), trip.summary?.time?.toInt() ?: 0,
++                            legs.map { RouteSection(RouteGeometry(decodePolyline6(it.shape.orEmpty()))) }, legs.flatMap { it.maneuvers.orEmpty() })
++                    }
++                    selectedRouteIndex = 0; nextManeuverIndex = 0; error = null
++                } catch (e: Exception) { error = "Yeni rota alınamadı: \${e.message ?: "bağlantı hatası"}" }
++                finally { rerouting = false }
 +            }
 +        }
 +    }
