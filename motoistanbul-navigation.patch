@@ -23,13 +23,55 @@
 +    var offRouteFixes by remember { mutableIntStateOf(0) }
 +    var lastRerouteAt by remember { mutableLongStateOf(0L) }
 +    var rerouting by remember { mutableStateOf(false) }
++    var pendingNavigationStart by remember { mutableStateOf(false) }
 +    var nextManeuverIndex by remember { mutableIntStateOf(0) }
 +    var ttsReady by remember { mutableStateOf(false) }
 +    val speech = remember { TextToSpeech(context) { ttsReady = it == TextToSpeech.SUCCESS } }
 +    DisposableEffect(speech) { speech.language = Locale("tr", "TR"); onDispose { speech.stop(); speech.shutdown() } }
+@@ -171,17 +192,24 @@
+     ) { grants ->
+         val allowed = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+         if (allowed) {
+-            gpsLoading = true
+-            requestPhoneLocation(context) { location ->
+-                gpsLoading = false
+-                if (location != null) {
+-                    originLat = location.latitude.toString(); originLon = location.longitude.toString()
+-                    originLabel = "GPS konumum"; originQuery = "Mevcut konumum"
+-                    mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude))
+-                    result = null; routeOptions = emptyList()
+-                } else error = "GPS konumu alınamadı. Konum servislerini açıp tekrar dene."
++            if (pendingNavigationStart) {
++                pendingNavigationStart = false
++                navigationActive = true
++            } else {
++                gpsLoading = true
++                requestPhoneLocation(context) { location ->
++                    gpsLoading = false
++                    if (location != null) {
++                        originLat = location.latitude.toString(); originLon = location.longitude.toString()
++                        originLabel = "GPS konumum"; originQuery = "Mevcut konumum"
++                        mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude))
++                        result = null; routeOptions = emptyList()
++                    } else error = "GPS konumu alınamadı. Konum servislerini açıp tekrar dene."
++                }
+             }
+-        } else error = "GPS için konum izni gerekli. Android ayarlarından izin verebilirsin."
++        } else {
++            pendingNavigationStart = false
++            error = "GPS için konum izni gerekli. Android ayarlarından izin verebilirsin."
++        }
+     }
 @@ -190,6 +195,7 @@
      val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
 +    val chosenRoute = routeOptions.getOrNull(selectedRouteIndex)
+@@ -224,6 +254,10 @@
+         mapView.overlays.add(startMarker)
+         mapView.overlays.add(endMarker)
++        navigationLocation?.let { loc ->
++            mapView.overlays.add(Marker(mapView).apply { position = GeoPoint(loc.latitude, loc.longitude); title = "Mevcut konumun"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) })
++        }
+         if (routePoints.size > 1) {
 @@ -235,6 +241,35 @@
          mapView.invalidate()
      }
@@ -92,7 +134,7 @@
 +                            legs.map { RouteSection(RouteGeometry(decodePolyline6(it.shape.orEmpty()))) }, legs.flatMap { it.maneuvers.orEmpty() })
 +                    }
 +                    selectedRouteIndex = 0; nextManeuverIndex = 0; error = null
-+                } catch (e: Exception) { error = "Yeni rota alınamadı: \${e.message ?: "bağlantı hatası"}" }
++                } catch (e: Exception) { error = "Yeni rota alınamadı: ${e.message ?: "bağlantı hatası"}" }
 +                finally { rerouting = false }
 +            }
 +        }
@@ -124,9 +166,33 @@
 +                            else {
 +                                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 +                                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-+                                if (!fine && !coarse) gpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
++                                if (!fine && !coarse) { pendingNavigationStart = true; gpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
 +                                else { nextManeuverIndex = 0; navigationActive = true }
 +                            }
 +                        }, modifier = Modifier.fillMaxWidth()) { Text(if (navigationActive) "NAVİGASYONU DURDUR" else "NAVİGASYONU BAŞLAT") }
-+                        if (navigationActive) Text(chosen.maneuvers.getOrNull(nextManeuverIndex)?.verbal_pre_transition_instruction ?: chosen.maneuvers.getOrNull(nextManeuverIndex)?.instruction ?: "Rotayı takip et", color = fg, fontSize = 18.sp)
++                        if (navigationActive) {
++                            val step = chosen.maneuvers.getOrNull(nextManeuverIndex)
++                            val remaining = navigationLocation?.let { loc ->
++                                val nearest = routePoints.indices.minByOrNull { i -> distanceMeters(loc.latitude, loc.longitude, routePoints[i].latitude, routePoints[i].longitude) } ?: 0
++                                var meters = 0.0
++                                for (i in nearest until routePoints.lastIndex) meters += distanceMeters(routePoints[i].latitude, routePoints[i].longitude, routePoints[i + 1].latitude, routePoints[i + 1].longitude)
++                                meters.toInt()
++                            } ?: chosen.distanceMeters
++                            Card(colors = CardDefaults.cardColors(containerColor = Mint.copy(alpha = .16f)), modifier = Modifier.fillMaxWidth()) {
++                                Column(Modifier.padding(12.dp)) {
++                                    Text(if (rerouting) "ROTA YENİDEN HESAPLANIYOR" else "SIRADAKİ YÖNLENDİRME", color = Mint, fontWeight = FontWeight.Bold)
++                                    Text(step?.verbal_pre_transition_instruction ?: step?.instruction ?: "Rotanın sonuna geldin", color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
++                                    Text("Kalan \${"%.1f".format(remaining / 1000.0)} km", color = fg, fontSize = 13.sp)
++                                }
++                            }
++                        }
 +                    }
+
+@@ -539,6 +739,12 @@
++private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
++    val result = FloatArray(1)
++    Location.distanceBetween(lat1, lon1, lat2, lon2, result)
++    return result[0]
++}
++
+ private fun formatMinutes(seconds: Int?): String {
