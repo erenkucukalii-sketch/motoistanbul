@@ -181,13 +181,12 @@
 +                                Column(Modifier.padding(12.dp)) {
 +                                    Text(if (rerouting) "ROTA YENİDEN HESAPLANIYOR" else "SIRADAKİ YÖNLENDİRME", color = Mint, fontWeight = FontWeight.Bold)
 +                                    Text(step?.verbal_pre_transition_instruction ?: step?.instruction ?: "Rotanın sonuna geldin", color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-+                                    Text("Kalan \${"%.1f".format(remaining / 1000.0)} km", color = fg, fontSize = 13.sp)
++                                    Text("Kalan ${"%.1f".format(remaining / 1000.0)} km", color = fg, fontSize = 13.sp)
 +                                }
 +                            }
 +                        }
 +                    }
-
-@@ -542,1 +739,7 @@
+@@ -542,1 +542,7 @@
 +private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
 +    val result = FloatArray(1)
 +    Location.distanceBetween(lat1, lon1, lat2, lon2, result)
@@ -195,3 +194,4 @@
 +}
 +
  private fun formatMinutes(seconds: Int?): String {
+
