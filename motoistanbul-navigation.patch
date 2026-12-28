@@ -62,17 +62,21 @@
 +            error = "GPS için konum izni gerekli. Android ayarlarından izin verebilirsin."
 +        }
      }
-@@ -190,1 +195,2 @@
+@@ -191,1 +195,2 @@
      val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
 +    val chosenRoute = routeOptions.getOrNull(selectedRouteIndex)
-@@ -224,3 +254,6 @@
+@@ -215,3 +254,6 @@
          mapView.overlays.add(startMarker)
          mapView.overlays.add(endMarker)
 +        navigationLocation?.let { loc ->
 +            mapView.overlays.add(Marker(mapView).apply { position = GeoPoint(loc.latitude, loc.longitude); title = "Mevcut konumun"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) })
 +        }
          if (routePoints.size > 1) {
-@@ -228,0 +228,71 @@
+@@ -225,4 +264,75 @@
+         mapView.invalidate()
+     }
+ 
+     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp))
 +    LaunchedEffect(navigationActive) {
 +        if (navigationActive) {
 +            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -144,18 +148,18 @@
 +        }
 +    }
 +
-@@ -265,2 +300,3 @@
+@@ -378,2 +300,3 @@
                          routeOptions = allTrips.mapIndexed { index, optionTrip ->
                              val optionLegs = optionTrip.legs.orEmpty()
 +                            val maneuvers = optionLegs.flatMap { it.maneuvers.orEmpty() }
-@@ -272,1 +308,2 @@
+@@ -385,1 +308,2 @@
 -                                sections = optionSections
 +                                sections = optionSections,
 +                                maneuvers = maneuvers
-@@ -343,1 +380,1 @@
+@@ -420,1 +380,1 @@
 -                            onClick = { selectedRouteIndex = index },
 +                            onClick = { if (!navigationActive) { selectedRouteIndex = index; nextManeuverIndex = 0 } },
-@@ -350,1 +387,28 @@
+@@ -433,1 +387,28 @@
                      val chosen = routeOptions.getOrNull(selectedRouteIndex)
 +                    if (chosen != null) {
 +                        Button(onClick = {
@@ -185,7 +189,7 @@
 +                        }
 +                    }
 
-@@ -539,1 +739,7 @@
+@@ -542,1 +739,7 @@
 +private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
 +    val result = FloatArray(1)
 +    Location.distanceBetween(lat1, lon1, lat2, lon2, result)
