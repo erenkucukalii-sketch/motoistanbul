@@ -26,6 +26,30 @@ jobs:
           patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-performance.patch"
           patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-navigation.patch"
           patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-navigation-screen.patch"
+          MAIN="/tmp/moto/motoistanbul_android/android/app/src/main/java/com/motoistanbul/MainActivity.kt"
+          if ! grep -q 'private fun createRiderDrawable' "$MAIN"; then
+            cat >> "$MAIN" <<'KOTLIN'
+
+private fun createRiderDrawable(context: Context): android.graphics.drawable.Drawable {
+    val size = (48 * context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
+    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(size / 2f, size / 2f, size * .46f, paint)
+    paint.color = android.graphics.Color.rgb(0, 105, 92)
+    val path = android.graphics.Path().apply {
+        moveTo(size * .5f, size * .08f)
+        lineTo(size * .82f, size * .84f)
+        lineTo(size * .5f, size * .68f)
+        lineTo(size * .18f, size * .84f)
+        close()
+    }
+    canvas.drawPath(path, paint)
+    return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+}
+KOTLIN
+          fi
           cd "$GITHUB_WORKSPACE"
 
       - name: Upload extracted source for inspection
