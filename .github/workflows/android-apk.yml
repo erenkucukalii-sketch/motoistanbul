@@ -23,6 +23,7 @@ jobs:
           cd /tmp/moto/motoistanbul_android
           patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-features.patch"
           patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-performance.patch"
+          patch -p1 < "$GITHUB_WORKSPACE/motoistanbul-navigation.patch"
           cd "$GITHUB_WORKSPACE"
 
       - name: Upload extracted source for inspection
