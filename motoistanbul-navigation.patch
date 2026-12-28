@@ -1,0 +1,87 @@
+--- a/android/app/src/main/java/com/motoistanbul/MainActivity.kt
++++ b/android/app/src/main/java/com/motoistanbul/MainActivity.kt
+@@ -6,6 +6,8 @@
+ import android.location.Location
+ import android.location.LocationListener
+ import android.location.LocationManager
++import android.speech.tts.TextToSpeech
++import java.util.Locale
+ import android.os.Looper
+@@ -94,8 +96,9 @@
+ data class ValhallaSummary(val time: Double?, val length: Double?)
+-data class ValhallaLeg(val shape: String?, val summary: ValhallaSummary?)
++data class ValhallaManeuver(val instruction: String?, val verbal_pre_transition_instruction: String?, val end_shape_index: Int?)
++data class ValhallaLeg(val shape: String?, val summary: ValhallaSummary?, val maneuvers: List<ValhallaManeuver>? = null)
+ data class ValhallaTrip(val legs: List<ValhallaLeg>?, val summary: ValhallaSummary?)
+-data class RouteOption(val title: String, val distanceMeters: Int, val durationSeconds: Int, val sections: List<RouteSection>)
++data class RouteOption(val title: String, val distanceMeters: Int, val durationSeconds: Int, val sections: List<RouteSection>, val maneuvers: List<ValhallaManeuver> = emptyList())
+@@ -163,6 +166,8 @@
+     var selectedRouteIndex by remember { mutableIntStateOf(0) }
+     var gpsLoading by remember { mutableStateOf(false) }
++    var navigationActive by remember { mutableStateOf(false) }
++    var nextManeuverIndex by remember { mutableIntStateOf(0) }
++    var ttsReady by remember { mutableStateOf(false) }
++    val speech = remember { TextToSpeech(context) { ttsReady = it == TextToSpeech.SUCCESS } }
++    DisposableEffect(speech) { speech.language = Locale("tr", "TR"); onDispose { speech.stop(); speech.shutdown() } }
+@@ -190,6 +195,7 @@
+     val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
++    val chosenRoute = routeOptions.getOrNull(selectedRouteIndex)
+@@ -235,6 +241,35 @@
+         mapView.invalidate()
+     }
+ 
++    LaunchedEffect(navigationActive) {
++        if (navigationActive) {
++            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
++            val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
++            if (!fine && !coarse) { navigationActive = false; error = "Navigasyon için konum izni gerekli." }
++            else {
++                val listener = object : LocationListener {
++                    override fun onLocationChanged(location: Location) { mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude)) }
++                    @Deprecated("Deprecated by Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
++                    override fun onProviderEnabled(provider: String) {}
++                    override fun onProviderDisabled(provider: String) {}
++                }
++                try {
++                    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { manager.isProviderEnabled(it) }
++                    providers.forEach { manager.requestLocationUpdates(it, 1500L, 3f, listener, Looper.getMainLooper()) }
++                    while (navigationActive) kotlinx.coroutines.delay(1000)
++                } catch (_: SecurityException) { navigationActive = false; error = "GPS erişimi reddedildi." }
++                finally { try { manager.removeUpdates(listener) } catch (_: Exception) {} }
++            }
++        }
++    }
++    LaunchedEffect(navigationActive, chosenRoute, nextManeuverIndex, ttsReady) {
++        if (navigationActive && chosenRoute != null && nextManeuverIndex < chosenRoute.maneuvers.size) {
++            val step = chosenRoute.maneuvers[nextManeuverIndex]
++            val instruction = step.verbal_pre_transition_instruction ?: step.instruction
++            if (ttsReady && !instruction.isNullOrBlank()) speech.speak(instruction, TextToSpeech.QUEUE_FLUSH, null, "turn-$nextManeuverIndex")
++        }
++    }
++
+@@ -265,6 +300,7 @@
+                         routeOptions = allTrips.mapIndexed { index, optionTrip ->
+                             val optionLegs = optionTrip.legs.orEmpty()
++                            val maneuvers = optionLegs.flatMap { it.maneuvers.orEmpty() }
+@@ -272,7 +308,8 @@
+-                                sections = optionSections
++                                sections = optionSections,
++                                maneuvers = maneuvers
+@@ -343,7 +380,7 @@
+-                            onClick = { selectedRouteIndex = index },
++                            onClick = { if (!navigationActive) { selectedRouteIndex = index; nextManeuverIndex = 0 } },
+@@ -350,6 +387,18 @@
+                     val chosen = routeOptions.getOrNull(selectedRouteIndex)
++                    if (chosen != null) {
++                        Button(onClick = {
++                            if (navigationActive) { navigationActive = false; speech.stop() }
++                            else {
++                                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
++                                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
++                                if (!fine && !coarse) gpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
++                                else { nextManeuverIndex = 0; navigationActive = true }
++                            }
++                        }, modifier = Modifier.fillMaxWidth()) { Text(if (navigationActive) "NAVİGASYONU DURDUR" else "NAVİGASYONU BAŞLAT") }
++                        if (navigationActive) Text(chosen.maneuvers.getOrNull(nextManeuverIndex)?.verbal_pre_transition_instruction ?: chosen.maneuvers.getOrNull(nextManeuverIndex)?.instruction ?: "Rotayı takip et", color = fg, fontSize = 18.sp)
++                    }
