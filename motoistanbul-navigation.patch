@@ -195,3 +195,17 @@
 +
  private fun formatMinutes(seconds: Int?): String {
 
+
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -11,8 +11,8 @@
+     defaultConfig {
+         applicationId = "com.motoistanbul"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 4
+-        versionName = "0.6.0"
++        versionCode = 5
++        versionName = "0.9.1"
+         buildConfigField("String", "API_BASE_URL", "\"https://valhalla1.openstreetmap.de/\"")
+     }
