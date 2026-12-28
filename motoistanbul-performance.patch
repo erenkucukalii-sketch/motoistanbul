@@ -1,0 +1,64 @@
+--- a/android/app/src/main/java/com/motoistanbul/MainActivity.kt
++++ b/android/app/src/main/java/com/motoistanbul/MainActivity.kt
+@@ -189,10 +189,40 @@
+     }
+     val origin = Coord(originLat.toDoubleOrNull() ?: 40.9903, originLon.toDoubleOrNull() ?: 29.0290)
+     val destination = Coord(destLat.toDoubleOrNull() ?: 41.0430, destLon.toDoubleOrNull() ?: 29.0094)
+-    val routePoints = (routeOptions.getOrNull(selectedRouteIndex)?.sections ?: result?.route?.sections.orEmpty()).flatMap { section ->
+-        section.geometry?.coordinates.orEmpty().mapNotNull { pair ->
+-            if (pair.size >= 2) GeoPoint(pair[1], pair[0]) else null
++    // Decode route geometry only when the selected route changes, not on every UI recomposition.
++    val routePoints = remember(routeOptions, selectedRouteIndex, result) {
++        (routeOptions.getOrNull(selectedRouteIndex)?.sections ?: result?.route?.sections.orEmpty()).flatMap { section ->
++            section.geometry?.coordinates.orEmpty().mapNotNull { pair ->
++                if (pair.size >= 2) GeoPoint(pair[1], pair[0]) else null
++            }
++        }
++    }
++
++    // Keep map overlays in sync only when map data changes. Text-field typing and unrelated
++    // Compose state updates should not rebuild markers and route polylines.
++    LaunchedEffect(mapView, origin, destination, originLabel, destinationLabel, routePoints) {
++        mapView.overlays.removeAll { it is Marker || it is Polyline }
++        val startMarker = Marker(mapView).apply {
++            position = GeoPoint(origin.lat, origin.lon)
++            title = "Başlangıç: $originLabel"
++            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+         }
++        val endMarker = Marker(mapView).apply {
++            position = GeoPoint(destination.lat, destination.lon)
++            title = "Varış: $destinationLabel"
++            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
++        }
++        mapView.overlays.add(startMarker)
++        mapView.overlays.add(endMarker)
++        if (routePoints.size > 1) {
++            val line = Polyline(mapView).apply {
++                setPoints(routePoints)
++                outlinePaint.color = android.graphics.Color.rgb(33, 201, 166)
++                outlinePaint.strokeWidth = 10f
++            }
++            mapView.overlays.add(line)
++        }
++        mapView.invalidate()
+     }
+ 
+     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+@@ -297,17 +327,7 @@
+                     }
+                     result = null
+                 }
+-                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().height(320.dp), update = { map ->
+-                    map.overlays.removeAll { it is Marker || it is Polyline }
+-                    val startMarker = Marker(map).apply { position = GeoPoint(origin.lat, origin.lon); title = "Başlangıç: $originLabel"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM) }
+-                    val endMarker = Marker(map).apply { position = GeoPoint(destination.lat, destination.lon); title = "Varış: $destinationLabel"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM) }
+-                    map.overlays.add(startMarker); map.overlays.add(endMarker)
+-                    if (routePoints.size > 1) {
+-                        val line = Polyline(map).apply { setPoints(routePoints); outlinePaint.color = android.graphics.Color.rgb(33, 201, 166); outlinePaint.strokeWidth = 10f }
+-                        map.overlays.add(line)
+-                    }
+-                    map.invalidate()
+-                })
++                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().height(320.dp), update = { })
+                 Text("Başlangıç: $originLabel", color = fg, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                 Text("Varış: $destinationLabel", color = fg, fontSize = 12.sp)
