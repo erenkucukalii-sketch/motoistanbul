@@ -217,6 +217,19 @@
 +    }
 +
 
+@@ -324,1 +324,3 @@
+-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
++    val pageScrollState = rememberScrollState()
++    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(pageScrollState).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
++        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().height(if (navigationActive) 480.dp else 320.dp), update = { })
+@@ -426,1 +428,0 @@
+-                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().height(320.dp), update = { })
+@@ -557,1 +558,2 @@
+-                                else { nextManeuverIndex = 0; navigationActive = true }
++                                else { nextManeuverIndex = 0; navigationActive = true }
++                                scope.launch { pageScrollState.animateScrollTo(0) }
+
+
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
 @@ -11,8 +11,8 @@
@@ -226,7 +239,7 @@
          targetSdk = 35
 -        versionCode = 4
 -        versionName = "0.6.0"
-+        versionCode = 5
-+        versionName = "0.9.1"
++        versionCode = 6
++        versionName = "0.9.2"
          buildConfigField("String", "API_BASE_URL", "\"https://valhalla1.openstreetmap.de/\"")
      }
