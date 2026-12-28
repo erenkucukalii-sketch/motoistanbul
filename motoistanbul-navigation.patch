@@ -230,6 +230,85 @@
 +                                scope.launch { pageScrollState.animateScrollTo(0) }
 
 
+@@ -261,1 +261,7 @@
+-                    override fun onLocationChanged(location: Location) { navigationLocation = location; mapView.controller.setZoom(17.0); mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude)) }
++                    override fun onLocationChanged(location: Location) {
++                        navigationLocation = location
++                        mapView.controller.setZoom(18.0)
++                        mapView.controller.animateTo(GeoPoint(location.latitude, location.longitude))
++                        if (location.hasBearing() && location.speed > 1.2f) mapView.mapOrientation = -location.bearing
++                    }
+@@ -324,0 +330,56 @@
++    if (navigationActive) {
++        val activeStep = chosenRoute?.maneuvers?.getOrNull(nextManeuverIndex)
++        val nextStep = chosenRoute?.maneuvers?.getOrNull(nextManeuverIndex + 1)
++        val currentLoc = navigationLocation
++        val distanceToTurn = if (currentLoc != null && activeStep?.end_shape_index != null && routePoints.isNotEmpty()) {
++            val target = routePoints.getOrNull(activeStep.end_shape_index!!.coerceIn(0, routePoints.lastIndex))
++            if (target != null) distanceMeters(currentLoc.latitude, currentLoc.longitude, target.latitude, target.longitude).toInt() else null
++        } else null
++        val remainingMeters = if (currentLoc != null && routePoints.size > 1) {
++            val nearest = routePoints.indices.minByOrNull { i -> distanceMeters(currentLoc.latitude, currentLoc.longitude, routePoints[i].latitude, routePoints[i].longitude) } ?: 0
++            var total = 0.0
++            for (i in nearest until routePoints.lastIndex) total += distanceMeters(routePoints[i].latitude, routePoints[i].longitude, routePoints[i + 1].latitude, routePoints[i + 1].longitude)
++            total.toInt()
++        } else (chosenRoute?.distanceMeters ?: 0)
++        val remainingSeconds = if ((chosenRoute?.distanceMeters ?: 0) > 0) ((chosenRoute?.durationSeconds ?: 0) * remainingMeters / (chosenRoute?.distanceMeters ?: 1)).coerceAtLeast(0) else 0
++        Box(Modifier.fillMaxSize().background(Color(0xFFE8EDF2))) {
++            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize(), update = { it.invalidate() })
++            Card(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF006B63)), elevation = CardDefaults.cardElevation(8.dp)) {
++                Column(Modifier.fillMaxWidth().padding(16.dp)) {
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Text("↱", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 14.dp))
++                        Column(Modifier.weight(1f)) {
++                            Text(distanceToTurn?.let { if (it < 1000) "$it m" else "%.1f km".format(it / 1000.0) } ?: "İlerleyin", color = Color.White.copy(alpha = .9f), fontSize = 17.sp)
++                            Text(activeStep?.instruction ?: "Rotayı takip edin", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                        }
++                    }
++                    if (nextStep != null) Text("Ardından: " + (nextStep.instruction ?: ""), color = Color.White, fontSize = 15.sp)
++                }
++            }
++            Card(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(), shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(12.dp)) {
++                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(18.dp)) {
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Column(Modifier.weight(1f)) {
++                            Text(formatMinutes(remainingSeconds), color = Color(0xFFB44335), fontSize = 30.sp, fontWeight = FontWeight.Bold)
++                            Text((remainingMeters / 1000.0).toString() + " km kalan", color = Color(0xFF4F5964), fontSize = 14.sp)
++                        }
++                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
++                            Text((((currentLoc?.speed ?: 0f) * 3.6f).toInt()).toString(), color = Color(0xFF172332), fontSize = 27.sp, fontWeight = FontWeight.Bold)
++                            Text("km/sa", color = Color(0xFF687583), fontSize = 12.sp)
++                        }
++                    }
++                    Button(onClick = { navigationActive = false; speech.stop(); mapView.mapOrientation = 0f }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB44335))) {
++                        Text("NAVİGASYONU SONLANDIR", color = Color.White, fontWeight = FontWeight.Bold)
++                    }
++                }
++            }
++        }
++    } else {
+@@ -570,1 +626,2 @@
+         Text("GPS telefon konum servislerini kullanır. Alternatif rotalar Valhalla + OpenStreetMap üzerinden istenir. Ücretsiz ve güvenilir bir canlı trafik akışı bulunmadığından trafik yoğunluğu canlı gösterilmez; ETA rota motorunun hız modelidir. Rota yasal güvenlik garantisi değildir.", color = muted, fontSize = 11.sp)
+     }
++    }
+@@ -660,0 +717,16 @@
++private fun createRiderDrawable(context: Context): android.graphics.drawable.Drawable {
++    val size = (48 * context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
++    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
++    val canvas = android.graphics.Canvas(bitmap)
++    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
++    paint.color = android.graphics.Color.WHITE
++    canvas.drawCircle(size / 2f, size / 2f, size * .46f, paint)
++    paint.color = android.graphics.Color.rgb(0, 105, 92)
++    val path = android.graphics.Path().apply {
++        moveTo(size * .5f, size * .08f); lineTo(size * .82f, size * .84f)
++        lineTo(size * .5f, size * .68f); lineTo(size * .18f, size * .84f); close()
++    }
++    canvas.drawPath(path, paint)
++    return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
++}
++
+
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
 @@ -11,8 +11,8 @@
