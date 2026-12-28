@@ -195,6 +195,27 @@
 +
  private fun formatMinutes(seconds: Int?): String {
 
+@@ -251,0 +252,19 @@
++    LaunchedEffect(mapView, navigationLocation, navigationActive, origin, destination, routePoints) {
++        val location = navigationLocation
++        if (navigationActive && location != null) {
++            mapView.overlays.removeAll { it is Marker && it.title == "CANLI KONUM" }
++            val riderMarker = Marker(mapView).apply {
++                position = GeoPoint(location.latitude, location.longitude)
++                title = "CANLI KONUM"
++                snippet = "GPS ile anlık konum"
++                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
++                if (location.hasBearing()) rotation = location.bearing
++            }
++            mapView.overlays.add(riderMarker)
++            if (location.hasBearing() && location.speed > 1.5f) mapView.mapOrientation = -location.bearing
++        } else {
++            mapView.overlays.removeAll { it is Marker && it.title == "CANLI KONUM" }
++            mapView.mapOrientation = 0f
++        }
++        mapView.invalidate()
++    }
++
 
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
