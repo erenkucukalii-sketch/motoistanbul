@@ -72,10 +72,7 @@
 +            mapView.overlays.add(Marker(mapView).apply { position = GeoPoint(loc.latitude, loc.longitude); title = "Mevcut konumun"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) })
 +        }
          if (routePoints.size > 1) {
-@@ -235,3 +241,74 @@
-         mapView.invalidate()
-     }
- 
+@@ -228,0 +228,71 @@
 +    LaunchedEffect(navigationActive) {
 +        if (navigationActive) {
 +            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
